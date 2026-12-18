@@ -19,7 +19,6 @@ module.exports.charge = request => {
   } = request.creditCard;
   const currentMonth = new Date().getMonth() + 1;
   const currentYear = new Date().getFullYear();
-  const lastFourDigits = number.substr(-4);
   const transactionId = uuidv4();
 
   const card = cardValidator(number);
@@ -39,7 +38,7 @@ module.exports.charge = request => {
   }
 
   if ((currentYear * 12 + currentMonth) > (year * 12 + month)) {
-    throw new Error(`The credit card (ending ${lastFourDigits}) expired on ${month}/${year}.`);
+    throw new Error('The credit card has expired.');
   }
 
   // check baggage for synthetic_request=true, and add charged attribute accordingly
@@ -52,8 +51,8 @@ module.exports.charge = request => {
 
   span.end();
 
-  const { units, nanos, currencyCode } = request.amount;
-  logger.info({transactionId, cardType, lastFourDigits, amount: { units, nanos, currencyCode }}, "Transaction complete.");
+  const { currencyCode } = request.amount;
+  logger.info({ transactionId }, 'Transaction complete.');
   transactionsCounter.add(1, {"app.payment.currency": currencyCode})
   return { transactionId }
 }

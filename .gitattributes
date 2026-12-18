@@ -3,3 +3,5 @@
 * text=auto
 
 gradlew text eol=lf
+src/grpc-certs/generate.sh text eol=lf
+test/tracetesting/haproxy.cfg text eol=lf
