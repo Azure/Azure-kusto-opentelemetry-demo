@@ -2,19 +2,43 @@
 # SPDX-License-Identifier: Apache-2.0
 # assigns reviewers to pull requests in a similar way as CODEOWNERS, but doesn't require reviewers
 # to have write access to the repository
-# see .github/component_owners.yaml for the list of components and their owners
+# see .github/component_owners.yml for the list of components and their owners
 name: Assign reviewers
 
 on:
   # pull_request_target is needed instead of just pull_request
   # because repository write permission is needed to assign reviewers
   pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
 
 jobs:
   assign-reviewers:
     runs-on: ubuntu-latest
     steps:
-      - uses: dyladan/component-owners@7ff2b343629407c4dbe1c28ae66f55f723543d2b # v0.2.0
-        with:
-          # using this action to request review only (not assignment)
-          assign-owners: false
+      - name: Request reviewers from the base branch without checking out PR code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/contents/.github/component_owners.yml?ref=$BASE_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > owners.yml
+          gh api --paginate "$repo/pulls/$PR_NUMBER/files" --jq '.[].filename | @json' > files.jsonl
+          ruby -ryaml -rjson <<'RUBY' > request.json
+          components = YAML.safe_load_file('owners.yml').fetch('components')
+          paths = File.readlines('files.jsonl').map { |line| JSON.parse(line) }
+          reviewers = components.filter_map do |prefix, owners|
+            owners if paths.any? { |path| path.start_with?("#{prefix}/") }
+          end.flatten.uniq - [ENV.fetch('AUTHOR')]
+          puts JSON.generate(reviewers: reviewers)
+          RUBY
+          if jq -e '.reviewers | length > 0' request.json; then
+            gh api --method POST "$repo/pulls/$PR_NUMBER/requested_reviewers" --input request.json
+          fi
