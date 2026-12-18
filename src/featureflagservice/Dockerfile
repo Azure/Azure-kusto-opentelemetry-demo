@@ -2,28 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
-# Find eligible builder and runner images on Docker Hub. We use Ubuntu/Debian instead of
-# Alpine to avoid DNS resolution issues in production.
-#
-# https://hub.docker.com/r/hexpm/elixir/tags?page=1&name=ubuntu
-# https://hub.docker.com/_/ubuntu?tab=tags
-#
-#
-# This file is based on these images:
-#
-#   - https://hub.docker.com/r/hexpm/elixir/tags - for the build image
-#   - https://hub.docker.com/_/debian?tab=tags&page=1&name=bullseye-20210902-slim - for the release image
-#   - https://pkgs.org/ - resource for finding needed packages
-#   - Ex: hexpm/elixir:1.14.3-erlang-25.2.3-debian-buster-20230202-slim
-# DO NOT CHANGE ELIXIR OR OTP OR DEBIAN VERSION OR IT WILL BREAK GHA BUILD
-# Once there are ARM runners for GHA we can upgrade this.
-# Not until then.
-ARG ELIXIR_VERSION=1.14.3
-ARG OTP_VERSION=23.3.4.14
-ARG DEBIAN_VERSION=buster-20210902-slim
+ARG ELIXIR_VERSION=1.14.5
+ARG OTP_VERSION=25.3.2.21
+ARG DEBIAN_VERSION=bookworm
+ARG HEXPM_IMAGE_DATE=20261123
 
-ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}"
-ARG RUNNER_IMAGE="debian:${DEBIAN_VERSION}"
+ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}-${HEXPM_IMAGE_DATE}-slim"
+ARG RUNNER_IMAGE="debian:${DEBIAN_VERSION}-slim"
 
 FROM ${BUILDER_IMAGE} as builder
 
@@ -86,7 +71,7 @@ RUN mix release
 # the compiled release and other runtime necessities
 FROM ${RUNNER_IMAGE}
 
-RUN apt-get update -y && apt-get install -y openssl libncurses5 locales curl \
+RUN apt-get update -y && apt-get install -y openssl libncurses6 locales curl \
   && apt-get clean && rm -f /var/lib/apt/lists/*_*
 
 # Set the locale
