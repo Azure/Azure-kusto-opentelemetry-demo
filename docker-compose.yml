@@ -852,7 +852,6 @@ services:
 
   tracetest-server:
     image: ${TRACETEST_IMAGE}
-    platform: linux/amd64
     container_name: tracetest-server
     profiles:
       - tests
