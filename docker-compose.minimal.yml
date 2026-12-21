@@ -13,7 +13,19 @@ networks:
     name: opentelemetry-demo
     driver: bridge
 
+volumes:
+  grpc-ca:
+  checkout-tls:
+  payment-tls:
+
 services:
+  grpc-certs:
+    build: ./src/grpc-certs
+    volumes:
+      - grpc-ca:/public
+      - checkout-tls:/checkoutservice
+      - payment-tls:/paymentservice
+
   # ******************
   # Core Demo Services
   # ******************
@@ -78,6 +90,9 @@ services:
 
   # Checkout service
   checkoutservice:
+    volumes:
+      - grpc-ca:/run/grpc-ca:ro
+      - checkout-tls:/run/grpc-tls:ro
     image: ${IMAGE_NAME}:${DEMO_VERSION}-checkoutservice
     container_name: checkout-service
     build:
@@ -174,6 +189,8 @@ services:
 
   # Frontend
   frontend:
+    volumes:
+      - grpc-ca:/run/grpc-ca:ro
     image: ${IMAGE_NAME}:${DEMO_VERSION}-frontend
     container_name: frontend
     build:
@@ -286,6 +303,7 @@ services:
       - LOCUST_WEB_PORT
       - LOCUST_USERS
       - LOCUST_HOST
+      - ENVOY_PORT
       - LOCUST_HEADLESS
       - LOCUST_AUTOSTART
       - LOCUST_BROWSER_TRAFFIC_ENABLED=false
@@ -301,6 +319,8 @@ services:
 
   # Payment service
   paymentservice:
+    volumes:
+      - payment-tls:/run/grpc-tls:ro
     image: ${IMAGE_NAME}:${DEMO_VERSION}-paymentservice
     container_name: payment-service
     build:
@@ -322,6 +342,8 @@ services:
       - OTEL_RESOURCE_ATTRIBUTES
       - OTEL_SERVICE_NAME=paymentservice
     depends_on:
+      grpc-certs:
+        condition: service_completed_successfully
       otelcol:
         condition: service_started
     logging: *logging

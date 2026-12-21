@@ -3,18 +3,22 @@
 name: Integration Tests
 
 on:
-  pull_request_review:
-    types:
-      - submitted
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   run_tests:
     runs-on: ubuntu-latest
     name: "Run CI"
-    if: github.event.review.state == 'APPROVED'
+    env:
+      COMPOSE_FILE: docker-compose.yml:test/tracetesting/docker-compose.ci.yml
     steps:
       - name: check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: run tracetesting
         run: |
           make build && make run-tracetesting

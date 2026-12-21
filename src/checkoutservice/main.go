@@ -33,6 +33,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
@@ -186,7 +187,11 @@ func main() {
 	defer c.Close()
 
 	mustMapEnv(&svc.paymentSvcAddr, "PAYMENT_SERVICE_ADDR")
-	c = mustCreateClient(context.Background(), svc.paymentSvcAddr)
+	paymentTLS, err := credentials.NewClientTLSFromFile("/run/grpc-ca/ca.crt", "")
+	if err != nil {
+		log.Fatal(err)
+	}
+	c = mustDial(context.Background(), svc.paymentSvcAddr, paymentTLS)
 	svc.paymentSvcClient = pb.NewPaymentServiceClient(c)
 	defer c.Close()
 
@@ -206,7 +211,12 @@ func main() {
 		log.Fatal(err)
 	}
 
+	checkoutTLS, err := credentials.NewServerTLSFromFile("/run/grpc-tls/server.crt", "/run/grpc-tls/server.key")
+	if err != nil {
+		log.Fatal(err)
+	}
 	var srv = grpc.NewServer(
+		grpc.Creds(checkoutTLS),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 	)
 	pb.RegisterCheckoutServiceServer(srv, svc)
@@ -366,8 +376,12 @@ func (cs *checkoutService) prepareOrderItemsAndShippingQuoteFromCart(ctx context
 }
 
 func mustCreateClient(ctx context.Context, svcAddr string) *grpc.ClientConn {
+	return mustDial(ctx, svcAddr, insecure.NewCredentials())
+}
+
+func mustDial(ctx context.Context, svcAddr string, creds credentials.TransportCredentials) *grpc.ClientConn {
 	c, err := grpc.DialContext(ctx, svcAddr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(creds),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	)
 	if err != nil {

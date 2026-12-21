@@ -65,41 +65,57 @@ people_file = open('people.json')
 people = json.load(people_file)
 
 
-class WebsiteUser(HttpUser):
+frontend_origins = (
+    f"http://frontend-proxy:{int(os.environ.get('ENVOY_PORT', '8080'))}",
+    "http://opentelemetry-demo-frontendproxy:8080",
+)
+
+
+class FrontendOnly:
+    def __init__(self, environment):
+        # Locust's web UI can override the configured host before spawning users.
+        host = self.host
+        if host not in frontend_origins:
+            raise ValueError("Load generation requires a known demo frontend proxy")
+        self.host = host
+        super().__init__(environment)
+
+
+class WebsiteUser(FrontendOnly, HttpUser):
     wait_time = between(1, 10)
 
     @task(1)
     def index(self):
-        self.client.get("/")
+        self.client.get("/", allow_redirects=False)
 
     @task(10)
     def browse_product(self):
-        self.client.get("/api/products/" + random.choice(products))
+        self.client.get("/api/products/" + random.choice(products), allow_redirects=False)
 
     @task(3)
     def get_recommendations(self):
         params = {
             "productIds": [random.choice(products)],
         }
-        self.client.get("/api/recommendations", params=params)
+        self.client.get("/api/recommendations", params=params, allow_redirects=False)
 
     @task(3)
     def get_ads(self):
         params = {
             "contextKeys": [random.choice(categories)],
         }
-        self.client.get("/api/data/", params=params)
+        self.client.get("/api/data/", params=params, allow_redirects=False)
 
     @task(3)
     def view_cart(self):
-        self.client.get("/api/cart")
+        self.client.get("/api/cart", allow_redirects=False)
 
     @task(2)
     def add_to_cart(self, user=""):
         if user == "":
             user = str(uuid.uuid1())
         product = random.choice(products)
-        self.client.get("/api/products/" + product)
+        self.client.get("/api/products/" + product, allow_redirects=False)
         cart_item = {
             "item": {
                 "productId": product,
@@ -107,7 +123,7 @@ class WebsiteUser(HttpUser):
             },
             "userId": user,
         }
-        self.client.post("/api/cart", json=cart_item)
+        self.client.post("/api/cart", json=cart_item, allow_redirects=False)
 
     @task(1)
     def checkout(self):
@@ -116,7 +132,7 @@ class WebsiteUser(HttpUser):
         self.add_to_cart(user=user)
         checkout_person = random.choice(people)
         checkout_person["userId"] = user
-        self.client.post("/api/checkout", json=checkout_person)
+        self.client.post("/api/checkout", json=checkout_person, allow_redirects=False)
 
     @task(1)
     def checkout_multi(self):
@@ -126,7 +142,7 @@ class WebsiteUser(HttpUser):
             self.add_to_cart(user=user)
         checkout_person = random.choice(people)
         checkout_person["userId"] = user
-        self.client.post("/api/checkout", json=checkout_person)
+        self.client.post("/api/checkout", json=checkout_person, allow_redirects=False)
 
     def on_start(self):
         ctx = baggage.set_baggage("synthetic_request", "true")
@@ -137,7 +153,7 @@ class WebsiteUser(HttpUser):
 browser_traffic_enabled = os.environ.get("LOCUST_BROWSER_TRAFFIC_ENABLED", "").lower() in ("true", "yes", "on")
 
 if browser_traffic_enabled:
-    class WebsiteBrowserUser(PlaywrightUser):
+    class WebsiteBrowserUser(FrontendOnly, PlaywrightUser):
         headless = True  # to use a headless browser, without a GUI
 
         @task
@@ -145,7 +161,7 @@ if browser_traffic_enabled:
         async def open_cart_page_and_change_currency(self, page: PageWithRetry):
             try:
                 page.on("console", lambda msg: print(msg.text))
-                await page.route('**/*', add_baggage_header)
+                await page.route('**/*', self.route_frontend)
                 await page.goto("/cart", wait_until="domcontentloaded")
                 await page.select_option('[name="currency_code"]', 'CHF')
                 await page.wait_for_timeout(2000)  # giving the browser time to export the traces
@@ -157,7 +173,7 @@ if browser_traffic_enabled:
         async def add_product_to_cart(self, page: PageWithRetry):
             try:
                 page.on("console", lambda msg: print(msg.text))
-                await page.route('**/*', add_baggage_header)
+                await page.route('**/*', self.route_frontend)
                 await page.goto("/", wait_until="domcontentloaded")
                 await page.click('p:has-text("Roof Binoculars")', wait_until="domcontentloaded")
                 await page.click('button:has-text("Add To Cart")', wait_until="domcontentloaded")
@@ -165,10 +181,13 @@ if browser_traffic_enabled:
             except:
                 pass
 
-
-async def add_baggage_header(route: Route, request: Request):
-    headers = {
-        **request.headers,
-        'baggage': 'synthetic_request=true'
-    }
-    await route.continue_(headers=headers)
+        async def route_frontend(self, route: Route, request: Request):
+            if not request.url.startswith(self.host + "/"):
+                await route.abort()
+                return
+            headers = {**request.headers, 'baggage': 'synthetic_request=true'}
+            response = await route.fetch(headers=headers, max_redirects=0)
+            if 300 <= response.status < 400 and "location" in response.headers:
+                await route.abort()
+                return
+            await route.fulfill(response=response)

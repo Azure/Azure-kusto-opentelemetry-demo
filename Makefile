@@ -102,6 +102,7 @@ run-tests:
 
 .PHONY: run-tracetesting
 run-tracetesting:
+	docker compose build traceBasedTests
 	docker compose run traceBasedTests ${SERVICES_TO_TEST}
 
 .PHONY: generate-protobuf

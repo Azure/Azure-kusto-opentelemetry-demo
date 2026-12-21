@@ -1,0 +1,78 @@
+# Copyright The OpenTelemetry Authors
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opentelemetry-demo-frontend
+spec:
+  template:
+    spec:
+      containers:
+        - name: frontend
+          image: otel-demo-frontend:tls
+          volumeMounts:
+            - name: grpc-ca
+              mountPath: /run/grpc-ca
+              readOnly: true
+      volumes:
+        - name: grpc-ca
+          configMap:
+            name: grpc-ca
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opentelemetry-demo-checkoutservice
+spec:
+  template:
+    spec:
+      containers:
+        - name: checkoutservice
+          image: otel-demo-checkoutservice:tls
+          volumeMounts:
+            - name: grpc-ca
+              mountPath: /run/grpc-ca
+              readOnly: true
+            - name: grpc-tls
+              mountPath: /run/grpc-tls
+              readOnly: true
+      volumes:
+        - name: grpc-ca
+          configMap:
+            name: grpc-ca
+        - name: grpc-tls
+          secret:
+            secretName: checkoutservice-grpc-tls
+            defaultMode: 0400
+            items:
+              - key: tls.crt
+                path: server.crt
+              - key: tls.key
+                path: server.key
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opentelemetry-demo-paymentservice
+spec:
+  template:
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: paymentservice
+          image: otel-demo-paymentservice:tls
+          volumeMounts:
+            - name: grpc-tls
+              mountPath: /run/grpc-tls
+              readOnly: true
+      volumes:
+        - name: grpc-tls
+          secret:
+            secretName: paymentservice-grpc-tls
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: server.crt
+              - key: tls.key
+                path: server.key
