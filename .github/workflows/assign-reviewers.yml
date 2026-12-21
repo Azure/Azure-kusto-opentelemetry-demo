@@ -40,5 +40,7 @@ jobs:
           puts JSON.generate(reviewers: reviewers)
           RUBY
           if jq -e '.reviewers | length > 0' request.json; then
-            gh api --method POST "$repo/pulls/$PR_NUMBER/requested_reviewers" --input request.json
+            if ! gh api --method POST "$repo/pulls/$PR_NUMBER/requested_reviewers" --input request.json; then
+              echo "::warning::Could not request the configured reviewers for PR #$PR_NUMBER"
+            fi
           fi
